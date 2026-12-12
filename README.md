@@ -68,6 +68,17 @@ The implementations were tested and visualized using the CARLA autonomous-drivin
 
 ## 📊 Results
 
+### Lane Detection
+A MobileNetV3 segmentation network labels each pixel as background, left boundary or right boundary. Using the camera's intrinsics and its pose relative to the road, the lane pixels are mapped onto the road plane (inverse perspective mapping), and a weighted cubic polynomial y(x) is fitted to each boundary.
+
+![lane detection](results/lane_detection/lane_detection.png)
+
+On the Town04 validation frame, the fitted boundaries are within about 2 cm of the ground truth on average between 3 m and 40 m ahead.
+
+* Camera geometry and inverse perspective mapping: `course/code/exercises/lane_detection/camera_geometry.py`
+* Segmentation training: `course/code/exercises/lane_detection/lane_segmentation.ipynb`
+* Detector (segmentation → polynomial fit): `course/code/exercises/lane_detection/lane_detector.py`
+
 ### Test Target Point
 <img width="544" height="450" alt="test_target_point" src="https://github.com/user-attachments/assets/62f98ed4-081b-4f5c-8b21-0c99fa175ba6" />
 <img width="580" height="452" alt="test_geometry" src="https://github.com/user-attachments/assets/a4bb4c7f-8180-4763-83e5-c55d832b9dc7" />

@@ -76,10 +76,15 @@ class CameraGeometry(object):
 
         # TODO step 2: replace the 'None' values in the following code with correct expressions
         
-        self.translation_cam_to_road = None
-        self.trafo_cam_to_road = None
+        # The camera sits `height` meters above the road. Road frame y points down,
+        # so the camera origin is at y = -height in the road frame.
+        self.translation_cam_to_road = np.array([0, -self.height, 0])
+        self.trafo_cam_to_road = np.eye(4)
+        self.trafo_cam_to_road[0:3, 0:3] = self.rotation_cam_to_road
+        self.trafo_cam_to_road[0:3, 3] = self.translation_cam_to_road
         # compute vector nc. Note that R_{rc}^T = R_{cr}
-        self.road_normal_camframe = None
+        # The road normal is the y axis of the road frame, expressed in camera coordinates.
+        self.road_normal_camframe = self.rotation_cam_to_road.T @ np.array([0, 1, 0])
 
 
     def camframe_to_roadframe(self,vec_in_cam_frame):
@@ -100,8 +105,12 @@ class CameraGeometry(object):
             Three dimensional point in the camera reference frame that lies on the road
             and was mapped by the camera to pixel coordinates u,v
         """
-        # TODO step 2: Write this function
-        raise NotImplementedError
+        # Back-project the pixel to a viewing ray, then scale it so that it
+        # hits the road plane n^T r = h (camera is h above the road).
+        uv_hom = np.array([u, v, 1])
+        Kinv_uv = self.inverse_intrinsic_matrix @ uv_hom
+        denominator = self.road_normal_camframe.dot(Kinv_uv)
+        return self.height * Kinv_uv / denominator
     
     def uv_to_roadXYZ_roadframe(self,u,v):
         r_camframe = self.uv_to_roadXYZ_camframe(u,v)
@@ -132,8 +141,13 @@ class CameraGeometry(object):
             of one pixel [u,v] (v>cut_v).
         """
         cut_v = int(self.compute_minimum_v(dist=dist)+1)
-        # TODO step 3: compute `grid`
-        grid = None
+        # Map every pixel below cut_v to its (x, y) position on the road in ISO 8855 coordinates.
+        xy = []
+        for v in range(cut_v, self.image_height):
+            for u in range(self.image_width):
+                X, Y, Z = self.uv_to_roadXYZ_roadframe_iso8855(u, v)
+                xy.append(np.array([X, Y]))
+        grid = np.array(xy)
         return cut_v, grid
 
     def compute_minimum_v(self, dist):
