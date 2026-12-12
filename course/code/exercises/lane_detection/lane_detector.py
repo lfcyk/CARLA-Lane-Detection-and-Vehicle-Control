@@ -1,16 +1,19 @@
 from .camera_geometry import CameraGeometry
 import numpy as np
 import cv2
+import torch
 
 
 class LaneDetector():
-    # TODO: You will probably want to add your own arguments to the constructor
-    def __init__(self, model_path, cam_geom=CameraGeometry()):
+    # Argument order matches CalibratedLaneDetector, which calls super().__init__(cam_geom, model_path)
+    def __init__(self, cam_geom=CameraGeometry(), model_path='./fastai_model.pth', prob_thresh=0.3):
         self.cg = cam_geom
         self.cut_v, self.grid = self.cg.precompute_grid()
-        # TODO: Add variables for your lane segmentation deep learning model
-        # ...
-        self.model = None # change this line
+        self.prob_thresh = prob_thresh
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        # The training notebook saves the whole model object, so weights_only must be False
+        self.model = torch.load(model_path, map_location=self.device, weights_only=False).to(self.device)
+        self.model.eval()
 
     def read_imagefile_to_array(self, filename):
         image = cv2.imread(filename)
@@ -36,8 +39,12 @@ class LaneDetector():
             Probability maps. For example
             prob_left[v,u] = probability(pixel (u,v) is part of left lane boundary)
         """
-        # TODO: Use your lane segmentation deep learning model to implement this function
-        raise NotImplementedError
+        with torch.no_grad():
+            x = img_array.transpose(2, 0, 1).astype("float32") / 255
+            x = torch.from_numpy(x).unsqueeze(0).to(self.device)
+            probs = torch.softmax(self.model(x), dim=1)[0].cpu().numpy()
+        background, left, right = probs[0], probs[1], probs[2]
+        return background, left, right
 
     def fit_poly(self, probs):
         """ 
@@ -60,8 +67,15 @@ class LaneDetector():
             self.grid[:,1] contains all y values
             np.ravel(probs[self.cut_v:, :]) contains all probability values.
         """
-        # TODO: Implement this function. You will need self.cut_v, and self.grid 
-        raise NotImplementedError
+        # Only pixels below cut_v are in the grid (closer than the grid distance).
+        probs_flat = np.ravel(probs[self.cut_v:, :])
+        mask = probs_flat > self.prob_thresh
+        if mask.sum() < 4:
+            # Not enough lane pixels for a cubic fit: return a zero polynomial
+            return np.poly1d(np.zeros(4))
+        # Weighted least squares: confident pixels count more
+        coeffs = np.polyfit(self.grid[:, 0][mask], self.grid[:, 1][mask], deg=3, w=probs_flat[mask])
+        return np.poly1d(coeffs)
 
     def __call__(self, image):
         if isinstance(image, str):
